@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.CBTSMAMH" parent="Theme.MaterialComponents.Light.NoActionBar">
+        <item name="colorPrimary">@color/tosca_primary</item>
+        <item name="colorPrimaryVariant">@color/tosca_dark</item>
+        <item name="colorOnPrimary">@color/white</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+</resources>
