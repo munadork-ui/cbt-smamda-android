@@ -4,11 +4,8 @@ import android.annotation.SuppressLint;
 import android.app.AlertDialog;
 import android.graphics.Bitmap;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JsResult;
@@ -25,6 +22,10 @@ import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -41,37 +42,50 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // 1. Blokir Screenshot, Rekam Layar & Preview Recent Apps (Anti-Cheat)
+        // Blokir Screenshot, Rekam Layar & Preview Recent Apps (Anti-Cheat)
         getWindow().setFlags(
                 WindowManager.LayoutParams.FLAG_SECURE,
                 WindowManager.LayoutParams.FLAG_SECURE
         );
 
-        // 2. Jaga layar tetap menyala selama ujian berlangsung
+        // Jaga layar tetap menyala selama ujian
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         setContentView(R.layout.activity_main);
-        enableImmersiveFullscreen();
+
+        // Otomatis dorong & kecilkan WebView tepat di atas keyboard saat mengetik
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        View rootView = findViewById(R.id.rootContainer);
+        ViewCompat.setOnApplyWindowInsetsListener(rootView, (v, windowInsets) -> {
+            Insets systemBars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
+            Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+            int bottomPadding = Math.max(systemBars.bottom, ime.bottom);
+            v.setPadding(systemBars.left, systemBars.top, systemBars.right, bottomPadding);
+            return WindowInsetsCompat.CONSUMED;
+        });
 
         webView = findViewById(R.id.cbtWebView);
         progressBar = findViewById(R.id.loadingProgress);
         errorLayout = findViewById(R.id.errorLayout);
         Button btnRetry = findViewById(R.id.btnRetry);
 
-        // Konfigurasi WebView
+        // Konfigurasi WebView agar pas lebar layar HP & tidak geser samping
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(true);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
         settings.setSupportZoom(false);
         settings.setBuiltInZoomControls(false);
         settings.setDisplayZoomControls(false);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
-
-        // Tambahkan penanda khusus aplikasi resmi sekolah
         settings.setUserAgentString(settings.getUserAgentString() + CUSTOM_USER_AGENT_TAG);
+
+        webView.setHorizontalScrollBarEnabled(false);
+        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
 
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
@@ -115,7 +129,6 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        // Izinkan dialog konfirmasi JavaScript (confirm/alert saat kumpulkan ujian)
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
@@ -135,7 +148,6 @@ public class MainActivity extends AppCompatActivity {
             webView.loadUrl(CBT_URL);
         });
 
-        // Konfirmasi sebelum keluar aplikasi dengan tombol Back HP
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -149,33 +161,5 @@ public class MainActivity extends AppCompatActivity {
         });
 
         webView.loadUrl(CBT_URL);
-    }
-
-    @Override
-    public void onWindowFocusChanged(boolean hasFocus) {
-        super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) {
-            enableImmersiveFullscreen();
-        }
-    }
-
-    private void enableImmersiveFullscreen() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            getWindow().setDecorFitsSystemWindows(false);
-            WindowInsetsController controller = getWindow().getInsetsController();
-            if (controller != null) {
-                controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
-                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-            }
-        } else {
-            getWindow().getDecorView().setSystemUiVisibility(
-                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                            | View.SYSTEM_UI_FLAG_FULLSCREEN
-                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-            );
-        }
     }
 }
