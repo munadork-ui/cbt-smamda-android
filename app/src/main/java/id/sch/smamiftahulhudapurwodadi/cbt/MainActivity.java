@@ -2,12 +2,14 @@ package id.sch.smamiftahulhudapurwodadi.cbt;
 
 import android.annotation.SuppressLint;
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.JsResult;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -36,19 +38,14 @@ public class MainActivity extends AppCompatActivity {
     private WebView webView;
     private ProgressBar progressBar;
     private LinearLayout errorLayout;
+    private boolean isAdminMode = false;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // Blokir Screenshot, Rekam Layar & Preview Recent Apps (Anti-Cheat)
-        getWindow().setFlags(
-                WindowManager.LayoutParams.FLAG_SECURE,
-                WindowManager.LayoutParams.FLAG_SECURE
-        );
-
-        // Jaga layar tetap menyala selama ujian
+        // Jaga layar tetap menyala
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         setContentView(R.layout.activity_main);
@@ -69,14 +66,17 @@ public class MainActivity extends AppCompatActivity {
         errorLayout = findViewById(R.id.errorLayout);
         Button btnRetry = findViewById(R.id.btnRetry);
 
-        // Konfigurasi WebView agar pas lebar layar HP & tidak geser samping
+        // Bersihkan cache lama agar pembaruan cPanel langsung tampil
+        webView.clearCache(true);
+
+        // Konfigurasi WebView
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
         settings.setUseWideViewPort(true);
         settings.setLoadWithOverviewMode(true);
-        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
         settings.setSupportZoom(false);
         settings.setBuiltInZoomControls(false);
         settings.setDisplayZoomControls(false);
@@ -87,13 +87,14 @@ public class MainActivity extends AppCompatActivity {
         webView.setHorizontalScrollBarEnabled(false);
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
 
+        // Jembatan JavaScript untuk deteksi tab/halaman Admin vs Siswa
+        webView.addJavascriptInterface(new CBTAndroidBridge(), "CBTAndroid");
+
+        // Awal membuka aplikasi (default tab Peserta Didik), aktifkan anti-cheat siswa
+        applyAdminMode(false);
+
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
-
-        // Nonaktifkan klik tahan (Copy / Paste teks soal)
-        webView.setOnLongClickListener(v -> true);
-        webView.setLongClickable(false);
-        webView.setHapticFeedbackEnabled(false);
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -102,6 +103,12 @@ public class MainActivity extends AppCompatActivity {
                 String host = uri.getHost();
                 if (host != null && host.equalsIgnoreCase(ALLOWED_HOST)) {
                     return false;
+                }
+                if (isAdminMode) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                    } catch (Exception ignored) {}
+                    return true;
                 }
                 Toast.makeText(MainActivity.this,
                         "Akses ditolak: Dilarang membuka halaman di luar portal CBT!",
@@ -113,6 +120,14 @@ public class MainActivity extends AppCompatActivity {
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 errorLayout.setVisibility(View.GONE);
                 progressBar.setVisibility(View.VISIBLE);
+
+                if (url != null) {
+                    if (url.contains("/admin/")) {
+                        applyAdminMode(true);
+                    } else if (url.contains("/siswa/")) {
+                        applyAdminMode(false);
+                    }
+                }
             }
 
             @Override
@@ -151,15 +166,61 @@ public class MainActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                new AlertDialog.Builder(MainActivity.this)
-                        .setTitle("Keluar Aplikasi CBT?")
-                        .setMessage("Jika Anda sedang mengerjakan ujian, keluar dari aplikasi akan tercatat sebagai pelanggaran. Yakin ingin keluar?")
-                        .setPositiveButton("Keluar", (dialog, which) -> finish())
-                        .setNegativeButton("Tetap di Ujian", null)
-                        .show();
+                webView.evaluateJavascript(
+                        "(function(){ var s = document.getElementById('sidebar'); if (s && !s.classList.contains('-translate-x-full') && typeof closeSidebar === 'function') { closeSidebar(); return 'closed'; } return 'none'; })()",
+                        value -> {
+                            if (value != null && value.contains("closed")) {
+                                return;
+                            }
+                            if (isAdminMode) {
+                                if (webView.canGoBack()) {
+                                    webView.goBack();
+                                } else {
+                                    finish();
+                                }
+                            } else {
+                                new AlertDialog.Builder(MainActivity.this)
+                                        .setTitle("Keluar Aplikasi CBT?")
+                                        .setMessage("Jika Anda sedang mengerjakan ujian, keluar dari aplikasi akan tercatat sebagai pelanggaran. Yakin ingin keluar?")
+                                        .setPositiveButton("Keluar", (dialog, which) -> finish())
+                                        .setNegativeButton("Tetap di Ujian", null)
+                                        .show();
+                            }
+                        }
+                );
             }
         });
 
         webView.loadUrl(CBT_URL);
+    }
+
+    private void applyAdminMode(boolean admin) {
+        this.isAdminMode = admin;
+        if (admin) {
+            // Izinkan screenshot, rekam layar, dan copy-paste untuk Guru / Admin
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            webView.setOnLongClickListener(null);
+            webView.setLongClickable(true);
+            webView.setHapticFeedbackEnabled(true);
+        } else {
+            // Kunci screenshot dan copy-paste khusus untuk Siswa
+            getWindow().setFlags(
+                    WindowManager.LayoutParams.FLAG_SECURE,
+                    WindowManager.LayoutParams.FLAG_SECURE
+            );
+            webView.setOnLongClickListener(v -> true);
+            webView.setLongClickable(false);
+            webView.setHapticFeedbackEnabled(false);
+        }
+        try {
+            getWindowManager().updateViewLayout(getWindow().getDecorView(), getWindow().getAttributes());
+        } catch (Exception ignored) {}
+    }
+
+    public class CBTAndroidBridge {
+        @JavascriptInterface
+        public void setAdminMode(boolean admin) {
+            runOnUiThread(() -> applyAdminMode(admin));
+        }
     }
 }
